@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Page } from "puppeteer-core";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { capture } from "../src/core/capture.js";
@@ -122,4 +123,50 @@ describe.skipIf(!chrome)("capture against a real Chrome", () => {
     // the page's own Trusted Types enforcement is untouched
     expect(await page.evaluate(() => { try { document.body.innerHTML = "<i>x</i>"; return "allowed"; } catch { return "blocked"; } })).toBe("blocked");
   }, 60_000);
+});
+
+describe.skipIf(!chrome)("bringing Chrome up", () => {
+  let session: BrowserSession;
+  const tmp = mkdtempSync(join(tmpdir(), "pagestill-show-"));
+
+  beforeAll(async () => {
+    session = await BrowserSession.connect({ port: 9000 + Math.floor(Math.random() * 900), profileDir: join(tmp, "profile") });
+  }, 120_000);
+
+  afterAll(async () => {
+    await session?.browser.close().catch(() => {});
+  });
+
+  const windowState = async (page: Page) => {
+    const { windowId, bounds } = await (await session.cdp(page)).send("Browser.getWindowForTarget");
+    return { windowId, state: bounds.windowState };
+  };
+
+  it("restores the active tab's minimized window", async () => {
+    const page = session.active!;
+    const { windowId } = await windowState(page);
+    await (await session.cdp(page)).send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    const shown = await session.show();
+    expect(shown).toEqual({ page, opened: false });
+    expect((await windowState(page)).state).toBe("normal");
+  });
+
+  it("opens a window when Chrome has no tab", async () => {
+    for (const p of await session.browser.pages()) await p.close();
+    await expect.poll(() => session.listTabs().length).toBe(0);
+    const { page, opened } = await session.show();
+    expect(opened).toBe(true);
+    expect(session.active).toBe(page);
+    expect(session.listTabs().map((t) => t.page)).toEqual([page]);
+    expect((await windowState(page)).state).toBe("normal");
+  });
+
+  it("opens a URL in a new tab of the same window", async () => {
+    const before = session.active!;
+    const { page, opened } = await session.show("about:blank#two");
+    expect(opened).toBe(true);
+    expect(page).not.toBe(before);
+    expect(session.active).toBe(page);
+    expect((await windowState(page)).windowId).toBe((await windowState(before)).windowId);
+  });
 });

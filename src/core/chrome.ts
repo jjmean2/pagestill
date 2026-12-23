@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { connect as tcpConnect } from "node:net";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
@@ -162,6 +162,17 @@ export function isPortOpen(port: number): Promise<boolean> {
     sock.setTimeout(1000, () => done(false));
     sock.once("connect", () => done(true));
     sock.once("error", () => done(false));
+  });
+}
+
+/**
+ * macOS: bring the app with this pid to the front. By pid, not by name: the pagestill Chrome
+ * and the everyday Chrome are the same app running twice. Needs no extra permission.
+ */
+export function activateProcess(pid: number): Promise<void> {
+  const script = `ObjC.import("AppKit"); const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${Math.trunc(pid)}); if (app.isNil()) throw new Error("no such app"); app.activateWithOptions($.NSApplicationActivateAllWindows);`;
+  return new Promise((resolve, reject) => {
+    execFile("osascript", ["-l", "JavaScript", "-e", script], { timeout: 5000 }, (err) => (err ? reject(err) : resolve()));
   });
 }
 
