@@ -201,7 +201,7 @@ with a separate profile (~/.pagestill/chrome-profile) where your logins persist,
 or attaches to it if it's already running.
 
 Commands:
-  open [url]     open the pagestill Chrome (and a URL), then exit
+  open [url]     bring the pagestill Chrome to the front (and open a URL), then exit
   tabs           list its tabs; ★ = the tab `shot` would capture
 
 Browser options (accepted by every command):
@@ -349,6 +349,7 @@ Interactive screen
   e            all settings
   p            presets: load, save current as…
   g            open the workspace folder
+  b            bring Chrome to the front (opens a window if none)
   ?            this help
   q            quit
 

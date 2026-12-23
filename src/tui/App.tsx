@@ -244,7 +244,7 @@ export function App(props: AppProps) {
 
   // ---- capture
   async function runCapture(s: CaptureSettings, page: Page | undefined = session.active) {
-    if (!page) return addLog({ kind: "error", text: "No tab to capture", detail: "Open a page in the pagestill Chrome window." });
+    if (!page) return addLog({ kind: "error", text: "No tab to capture", detail: "Open a page in the pagestill Chrome window, or press b." });
     if (busyRef.current) return flash("Already capturing");
     busyRef.current = true;
     const name = new URL(page.url()).pathname.split("/").filter(Boolean).pop() || new URL(page.url()).hostname;
@@ -379,6 +379,15 @@ export function App(props: AppProps) {
     exit();
   }
 
+  async function showChrome() {
+    try {
+      const { opened } = await session.show();
+      addLog({ kind: "browser", text: opened ? "Chrome had no tab: opened a window" : "Chrome brought to the front" });
+    } catch (e) {
+      addLog({ kind: "error", text: `Couldn't bring Chrome up: ${message(e)}` });
+    }
+  }
+
   async function doReconnect() {
     setReconnecting(true);
     setConnError(undefined);
@@ -406,6 +415,7 @@ export function App(props: AppProps) {
       if (input === "p") return setView("presets");
       if (input === "l") return setView("log");
       if (input === "g") return openPath(workspace(settings.out).shots, "folder");
+      if (input === "b") return void showChrome();
       if (input === "R") return reset();
       if (input === "r") return toggleRecording();
       if (input === "u") return toggleAuto();
