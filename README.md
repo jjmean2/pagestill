@@ -119,13 +119,23 @@ pagestill run  pagestill-out/lists/admin-acme-com-*.pages.yaml --viewport 390x84
 **Run** opens every page in its own background window, once per combination, and writes:
 
 ```
-pagestill-out/runs/<list>-<time>/
+pagestill-out/runs/<list>-<time>/     # printed on stdout
   index.html      gallery with thumbnails
-  manifest.json   status of every capture; --resume continues from it
+  manifest.json   status and settings of every capture; --resume continues from it
   <page>/<variant>.png|.html
 ```
 
 Each capture is **ok**, **check** (it answered with an HTTP error or ended on a different URL, so look at it), **failed** or **skipped**. A login wall pauses every window and asks you to log in. Flags override the list for one run, and a flag replaces the matching matrix axis (`--theme dark` on a light/dark matrix captures dark only). `--only '/settings/**'` runs part of a list. The exit code is 2 unless everything is ok.
+
+To compare a site before and after a change, name the runs, or point the list at another host:
+
+```sh
+pagestill run admin.pages.yaml --as before
+pagestill run admin.pages.yaml --as after
+pagestill run admin.pages.yaml --as local --base http://localhost:3000/
+```
+
+Files have the same names in every run of a list, so `before/users/390x844m.png` and `after/users/390x844m.png` are the same page in the same setup. Set `viewport` and `dpr` in the list: by default captures follow the window size and screen. A name that is already taken is an error, never overwritten.
 
 A page list in full (`pagestill help lists`):
 

@@ -7,6 +7,7 @@ import {
   appendToPageList,
   loadPageList,
   pageName,
+  parseBase,
   parsePageList,
   resolvePages,
   setSkipped,
@@ -184,5 +185,37 @@ describe("run checks", () => {
     expect(navigationChecks("https://a.com/x", { finalUrl: "https://a.com/x/", status: 200, warnings: [] })).toEqual([]);
     expect(navigationChecks("https://a.com/x", { finalUrl: "https://a.com/x", status: 404, warnings: [] })).toEqual(["HTTP 404"]);
     expect(navigationChecks("https://a.com/x", { finalUrl: "https://a.com/", status: 200, warnings: [] })).toEqual(["ended on https://a.com/"]);
+  });
+});
+
+describe("--base", () => {
+  const resolve = (raw: Record<string, unknown>, base: string, only?: string) =>
+    resolvePages(parsePageList(raw, "t.pages.yaml", () => {}), only, base).map((p) => [p.name, p.url]);
+
+  it("moves the list's pages to another host and keeps their names", () => {
+    const raw = { base: "https://a.com/app/", pages: ["/app/users", "roles?x=1", "https://a.com/app/abs", "https://other.com/x"] };
+    const names = resolvePages(parsePageList(raw, "t.pages.yaml", () => {})).map((p) => p.name);
+    const moved = resolve(raw, "http://localhost:3000/app/");
+    expect(moved.map(([n]) => n)).toEqual(names);
+    expect(moved.map(([, u]) => u)).toEqual([
+      "http://localhost:3000/app/users",
+      "http://localhost:3000/app/roles?x=1",
+      "http://localhost:3000/app/abs",
+      "https://other.com/x", // another site: not part of what --base replaces
+    ]);
+    expect(resolve(raw, "http://localhost:3000/", "/app/users")).toHaveLength(1); // --only goes by the list's URLs
+  });
+
+  it("works for lists without base:", () => {
+    expect(resolve({ pages: ["https://a.com/x", "/y"] }, "http://localhost:3000/")).toEqual([
+      ["x", "http://localhost:3000/x"],
+      ["y", "http://localhost:3000/y"],
+    ]);
+    expect(resolve({ pages: ["/y"] }, "http://localhost:3000/")).toEqual([["y", "http://localhost:3000/y"]]);
+  });
+
+  it("needs a full URL", () => {
+    expect(parseBase("http://localhost:3000")).toBe("http://localhost:3000/");
+    expect(() => parseBase("localhost:3000")).toThrow(/full URL/);
   });
 });

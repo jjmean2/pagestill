@@ -98,6 +98,8 @@ Arguments:
 Options:
   -c, --concurrency <n>  pages captured in parallel (default: from the list, else 1)
   --resume <run-dir>     continue a previous run; finished captures are kept
+  --as <name>            name the run folder, e.g. before (default: <list>-<time>)
+  --base <url>           capture the same pages on another host, e.g. http://localhost:3000/
   --only <glob>          capture only pages whose URL or name matches
   (capture options)      override the list's settings for this run
   (browser options)
@@ -110,8 +112,9 @@ While running:
 Output:
   pagestill-out/runs/<list>-<time>/
     index.html       gallery
-    manifest.json    status of every capture (used by --resume)
+    manifest.json    status and settings of every capture (used by --resume)
     <page>/<variant>.png|.html
+  The run folder's path is printed on stdout.
 
 Exit status: 0 all ok · 2 something failed, was skipped or needs checking
 

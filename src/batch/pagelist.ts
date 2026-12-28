@@ -284,11 +284,28 @@ export function pageName(url: string, base?: string): string {
   return [path || "index", query].filter(Boolean).join("--").slice(0, 100);
 }
 
+/** `--base`: must be a full http(s) URL ("localhost:3000" would parse as a "localhost:" scheme). */
+export function parseBase(value: string): string {
+  if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) throw new Error(`--base: expected a full URL like http://localhost:3000/ (got "${value}")`);
+  return new URL(value).toString();
+}
+
+/** The site a list is about: its `base:`, else the origin of its first absolute URL. */
+function listBase(list: PageList): string | undefined {
+  if (list.base) return list.base;
+  const absolute = list.pages.find((p) => URL.canParse(p.url));
+  return absolute && `${new URL(absolute.url).origin}/`;
+}
+
 /**
  * Absolute URLs, unique folder names, merged load specs; skipped pages dropped.
  * `only` (a glob) keeps pages whose URL path or name matches.
+ * `base` captures the same pages on another host (staging, localhost). Names and `only` still
+ * go by the list's own URLs, so runs against different hosts line up file by file. Pages on
+ * other sites are left alone.
  */
-export function resolvePages(list: PageList, only?: string): ResolvedPage[] {
+export function resolvePages(list: PageList, only?: string, base?: string): ResolvedPage[] {
+  const from = base ? (listBase(list) ?? base) : list.base;
   const onlyRe = only ? globToRegExp(only) : undefined;
   const used = new Set<string>();
   const out: ResolvedPage[] = [];
@@ -296,11 +313,11 @@ export function resolvePages(list: PageList, only?: string): ResolvedPage[] {
     if (p.skip) continue;
     let url: string;
     try {
-      url = new URL(p.url, list.base).toString();
+      url = new URL(p.url, from).toString();
     } catch {
       throw new Error(`Cannot resolve "${p.url}"${list.base ? ` against ${list.base}` : " (a relative URL needs base:)"}`);
     }
-    const wanted = slugify(p.name ?? "") || pageName(url, list.base);
+    const wanted = slugify(p.name ?? "") || pageName(url, from);
     if (onlyRe) {
       const u = new URL(url);
       if (![u.pathname + u.search, u.pathname, wanted, p.url].some((t) => onlyRe.test(t))) continue;
@@ -308,9 +325,17 @@ export function resolvePages(list: PageList, only?: string): ResolvedPage[] {
     let name = wanted;
     for (let i = 2; used.has(name); i++) name = `${wanted}-${i}`;
     used.add(name);
+    if (base) url = rebase(p.url, url, from!, base);
     out.push({ url, name, load: { ...list.load, ...p.load }, steps: p.steps, settings: p.settings });
   }
   return out;
+}
+
+/** What `raw` means when the list's base is `to` instead of `from`; `url` is its original meaning. */
+function rebase(raw: string, url: string, from: string, to: string): string {
+  const u = new URL(url);
+  if (u.origin !== new URL(from).origin) return url;
+  return new URL(URL.canParse(raw) || raw.startsWith("//") ? u.pathname + u.search + u.hash : raw, to).toString();
 }
 
 // ---------------------------------------------------------------------------------------------
