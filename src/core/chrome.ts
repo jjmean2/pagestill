@@ -166,6 +166,20 @@ export function isPortOpen(port: number): Promise<boolean> {
 }
 
 /**
+ * macOS: whether process `pid` on this machine serves the DevTools endpoint. Checking the address
+ * alone isn't enough: 127.0.0.1 can be a port forwarded to a Chrome on another machine.
+ */
+export function isLocalListener(pid: number, endpoint: string): Promise<boolean> {
+  const { hostname, port } = new URL(endpoint);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname) || !port) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile("/usr/sbin/lsof", ["-nP", "-a", "-p", String(Math.trunc(pid)), `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { timeout: 5000 }, (err, stdout) =>
+      resolve(!err && stdout.trim() === String(Math.trunc(pid))),
+    );
+  });
+}
+
+/**
  * macOS: bring the app with this pid to the front. By pid, not by name: the pagestill Chrome
  * and the everyday Chrome are the same app running twice. Needs no extra permission.
  */
