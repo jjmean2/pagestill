@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
+import { platform } from "node:os";
 import puppeteer, { type Browser, type CDPSession, type Page, type Target } from "puppeteer-core";
 import {
+  activateProcess,
   DEFAULT_PORT,
   DEFAULT_PROFILE_DIR,
   explainActivePortError,
@@ -174,6 +176,50 @@ export class BrowserSession extends EventEmitter<SessionEvents> {
     this.emit("change");
   }
 
+  /**
+   * Put Chrome in front of the user: the active tab's window comes up (restored if minimized),
+   * or a new window opens when there is no tab (macOS keeps Chrome running with none).
+   * With a URL, it opens in a new tab instead. The page shown becomes the active tab.
+   */
+  async show(url?: string): Promise<{ page: Page; opened: boolean }> {
+    let page = url ? undefined : this._active;
+    const opened = !page;
+    if (!page) {
+      // A tab in the front window when there is one; Chrome makes a window when there isn't.
+      page = await this.browser.newPage(this.tabs.size ? undefined : { type: "window" });
+      await this.addPage(page);
+      if (url) await page.goto(url).catch(() => {});
+    }
+    await page.bringToFront();
+    await this.restoreWindow(page);
+    await this.activateApp();
+    if (this._active !== page) {
+      this._active = page;
+      this.emit("change");
+    }
+    return { page, opened };
+  }
+
+  private async restoreWindow(page: Page) {
+    try {
+      const cdp = await this.cdp(page);
+      const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
+      if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+    } catch {}
+  }
+
+  /** bringToFront raises the window inside Chrome, but macOS may leave the app behind the terminal. */
+  private async activateApp() {
+    if (platform() !== "darwin") return;
+    try {
+      const cdp = await this.browser.target().createCDPSession();
+      const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+      await cdp.detach().catch(() => {});
+      const pid = processInfo.find((p) => p.type === "browser")?.id;
+      if (pid) await activateProcess(pid);
+    } catch {}
+  }
+
   /** A CDP session per page, reused for emulation and screenshots. */
   cdp(page: Page): Promise<CDPSession> {
     let s = this.sessions.get(page);
@@ -223,8 +269,10 @@ export class BrowserSession extends EventEmitter<SessionEvents> {
 
   private async addPage(page: Page) {
     if (this.tabs.has(page)) return;
-    const info: TabInfo = { page, url: page.url(), title: await within(page.title(), 1500, "") };
+    // Registered before the first await: targetcreated and show() can both add the same page.
+    const info: TabInfo = { page, url: page.url(), title: "" };
     this.tabs.set(page, info);
+    info.title = await within(page.title(), 1500, "");
     page.on("close", () => this.onTargetDestroyed(page.target()));
     page.on("framenavigated", (frame) => {
       if (frame !== page.mainFrame()) return;

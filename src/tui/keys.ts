@@ -21,6 +21,7 @@ export const MAIN_KEYS: KeyHint[] = [
   { key: "u", label: "auto" },
   { key: "l", label: "log" },
   { key: "g", label: "folder" },
+  { key: "b", label: "chrome" },
 ];
 
 /** Shown on the help page only (they don't fit the key bar). */
@@ -94,7 +95,7 @@ export function keysTopic(): string {
   const rows = (hints: KeyHint[]) => hints.map((h) => `  ${h.key.padEnd(10)} ${h.label}`).join("\n");
   return `Interactive screen
 
-${rows([...MAIN_KEYS.map((k) => ({ ...k, label: k.key === "⏎" ? "capture now" : k.label })), { key: "?", label: "help" }, { key: "q", label: "quit" }, ...MAIN_MORE])}
+${rows([...MAIN_KEYS.map((k) => ({ ...k, label: k.key === "⏎" ? "capture now" : k.key === "b" ? "bring Chrome to the front (opens a window if none)" : k.label })), { key: "?", label: "help" }, { key: "q", label: "quit" }, ...MAIN_MORE])}
 
 Settings on the main screen (lowercase cycles, uppercase types a value
 or toggles a less frequent one)

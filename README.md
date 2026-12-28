@@ -78,6 +78,7 @@ It runs full screen and gives the terminal back when you quit. From top to botto
 
 - Lowercase keys cycle a setting; uppercase types a value: `v`/`V` viewport, `d`/`D` DPR, `w`/`W` delay, `x`/`X` elements to hide, `a`/`A` area/element, `f`/`F` format/quality, `m` theme, `o` what to save. `L` toggles lazy load.
 - Pages: `e` every setting (with what each one means, its flag and YAML key), `t` tabs, `p` presets (shows what loading one would change), `l` the full log (open or reveal a capture), `?` all keys. `esc` goes back.
+- `b` brings the Chrome window to the front, restoring it if minimized. On macOS Chrome keeps running after its last window closes; `b` then opens a new one.
 - `r` starts recording; pressing it again opens **Save recording**, where you pick pages and save them to a new list or add them to your latest one.
 - Viewport, DPR and theme are **applied live** to the tab, so the browser shows what will be captured. `R` resets your changes.
 - The screen remembers your last session (only what you changed there, never command-line flags). Nothing else reads that memory: `shot` and `run` behave the same however you left the screen.
@@ -94,6 +95,7 @@ pagestill shot --theme dark --hide .cookie-banner '#intercom' -o ~/captures
 pagestill shot --tab 2                           # or --tab admin.acme (URL/title text)
 pagestill browser tabs                           # ★ = what `shot` would capture
 pagestill browser open https://admin.acme.com    # just open the pagestill Chrome
+pagestill browser open                           # bring it to the front (a new window if it has none)
 ```
 
 Every setting is a flag; see `pagestill help settings`.

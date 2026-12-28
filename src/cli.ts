@@ -352,9 +352,16 @@ Keys:
 async function browserOpen(url: string | undefined, flags: BrowserFlags) {
   const config = loadConfig();
   const session = await BrowserSession.connect(connectOptions(flags, config.browser, url));
-  if (url && !session.launched) await (await session.browser.newPage()).goto(url).catch(() => {});
-  process.stdout.write(`Chrome ready at ${session.endpoint}\n`);
-  await session.disconnect();
+  try {
+    // A Chrome just launched is already in front, with the URL open.
+    if (!session.launched) {
+      const { opened } = await session.show(url);
+      if (opened && !url) process.stderr.write("Chrome had no window open: opened one.\n");
+    }
+    process.stdout.write(`Chrome ready at ${session.endpoint}\n`);
+  } finally {
+    await session.disconnect();
+  }
 }
 
 async function browserTabs(flags: BrowserFlags) {
@@ -383,7 +390,7 @@ const browser = program
   .description("open the pagestill Chrome, list its tabs")
   .usage("<command> [options]")
   .addHelpText("after", browserHelp);
-addBrowserOptions(browser.command("open").description("open the pagestill Chrome (and a URL), then exit").argument("[url]"), { full: true }).action(
+addBrowserOptions(browser.command("open").description("bring the pagestill Chrome to the front (and open a URL), then exit").argument("[url]"), { full: true }).action(
   browserOpen,
 );
 addBrowserOptions(browser.command("tabs").description("list its tabs; ★ = the tab `shot` would capture"), { full: true }).action(browserTabs);

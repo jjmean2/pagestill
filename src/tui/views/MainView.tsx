@@ -210,7 +210,9 @@ export function MainView(p: MainViewProps) {
         ) : (
           <>
             <Text color="yellow">No tab.</Text>
-            <Text dimColor>Open a page in the pagestill Chrome window.</Text>
+            <Text dimColor>
+              Open a page in the pagestill Chrome window, or press <Text color="cyan">b</Text> to bring Chrome up.
+            </Text>
           </>
         )}
       </Panel>
