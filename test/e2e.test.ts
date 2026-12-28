@@ -161,6 +161,43 @@ describe.skipIf(!chrome)("bringing Chrome up", () => {
     expect((await windowState(page)).state).toBe("normal");
   });
 
+  it("opens one window when asked twice at once", async () => {
+    for (const p of await session.browser.pages()) await p.close();
+    await expect.poll(() => session.listTabs().length).toBe(0);
+    const [a, b] = await Promise.all([session.show(), session.show()]);
+    expect(b.page).toBe(a.page);
+    expect(await session.browser.pages()).toHaveLength(1);
+  });
+
+  it("shows a tab the user opened instead of opening another", async () => {
+    for (const p of await session.browser.pages()) await p.close();
+    await expect.poll(() => session.listTabs().length).toBe(0);
+    // like Cmd+N: a page that never reports focus, so there is no active tab
+    const cdp = await session.browser.target().createCDPSession();
+    await cdp.send("Target.createTarget", { url: "chrome://version/", newWindow: true });
+    await cdp.detach();
+    await expect.poll(() => session.listTabs().length).toBe(1);
+    expect(session.active).toBeUndefined();
+    const { page, opened } = await session.show();
+    expect(opened).toBe(false);
+    expect(page.url()).toBe("chrome://version/");
+    expect(await session.browser.pages()).toHaveLength(1);
+  });
+
+  it("waits for a new tab's setup before using it", async () => {
+    let ready = false;
+    session.onPageAdded = async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      ready = true;
+    };
+    try {
+      await session.show("about:blank#setup");
+      expect(ready).toBe(true);
+    } finally {
+      session.onPageAdded = undefined;
+    }
+  });
+
   it("opens a URL in a new tab of the same window", async () => {
     const before = session.active!;
     const { page, opened } = await session.show("about:blank#two");

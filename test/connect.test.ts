@@ -1,9 +1,10 @@
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { explainActivePortError, launchChrome, readDevToolsActivePort } from "../src/core/chrome.js";
+import { explainActivePortError, isLocalListener, launchChrome, readDevToolsActivePort } from "../src/core/chrome.js";
 import { BrowserSession } from "../src/core/session.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "pagestill-chrome-"));
@@ -47,6 +48,21 @@ describe("--port pointing at a Chrome without discovery", () => {
     const port = (server.address() as { port: number }).port;
     try {
       await expect(BrowserSession.connect({ port, profileDir: join(dir(), "p") })).rejects.toThrow(/use --auto-connect/);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe.skipIf(process.platform !== "darwin")("isLocalListener", () => {
+  it("accepts only the local process that serves the endpoint", async () => {
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    try {
+      expect(await isLocalListener(process.pid, `ws://127.0.0.1:${port}/devtools/browser/x`)).toBe(true);
+      expect(await isLocalListener(process.ppid, `ws://127.0.0.1:${port}/devtools/browser/x`)).toBe(false); // forwarded port
+      expect(await isLocalListener(process.pid, `ws://192.0.2.1:${port}/devtools/browser/x`)).toBe(false); // other machine
     } finally {
       server.close();
     }

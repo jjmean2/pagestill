@@ -3,6 +3,7 @@ import { platform } from "node:os";
 import puppeteer, { type Browser, type CDPSession, type Page, type Target } from "puppeteer-core";
 import {
   activateProcess,
+  isLocalListener,
   DEFAULT_PORT,
   DEFAULT_PROFILE_DIR,
   explainActivePortError,
@@ -77,7 +78,9 @@ export class BrowserSession extends EventEmitter<SessionEvents> {
   readonly launched: boolean;
   private tabs = new Map<Page, TabInfo>();
   private sessions = new Map<Page, Promise<CDPSession>>();
-  private installed = new WeakSet<Page>();
+  /** One registration per page, so everyone who adds it waits for the same setup to finish. */
+  private adding = new WeakMap<Page, Promise<void>>();
+  private showing?: Promise<{ page: Page; opened: boolean }>;
   private _active: Page | undefined;
   /** When true the active tab follows browser focus; false once the user pins a tab. */
   follow = true;
@@ -181,8 +184,16 @@ export class BrowserSession extends EventEmitter<SessionEvents> {
    * or a new window opens when there is no tab (macOS keeps Chrome running with none).
    * With a URL, it opens in a new tab instead. The page shown becomes the active tab.
    */
-  async show(url?: string): Promise<{ page: Page; opened: boolean }> {
-    let page = url ? undefined : this._active;
+  show(url?: string): Promise<{ page: Page; opened: boolean }> {
+    if (url) return this.showNow(url);
+    // Pressing the key again before the window is up must not open a second one.
+    this.showing ??= this.showNow().finally(() => (this.showing = undefined));
+    return this.showing;
+  }
+
+  private async showNow(url?: string): Promise<{ page: Page; opened: boolean }> {
+    // No active tab but some open: e.g. a new-tab page, which can't report its focus. Take the newest.
+    let page = url ? undefined : (this._active ?? [...this.tabs.keys()].at(-1));
     const opened = !page;
     if (!page) {
       // A tab in the front window when there is one; Chrome makes a window when there isn't.
@@ -216,7 +227,8 @@ export class BrowserSession extends EventEmitter<SessionEvents> {
       const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
       await cdp.detach().catch(() => {});
       const pid = processInfo.find((p) => p.type === "browser")?.id;
-      if (pid) await activateProcess(pid);
+      // The pid means nothing here if Chrome runs on another machine (--ws, or a forwarded port).
+      if (pid && (await isLocalListener(pid, this.endpoint))) await activateProcess(pid);
     } catch {}
   }
 
@@ -267,25 +279,28 @@ export class BrowserSession extends EventEmitter<SessionEvents> {
     }
   }
 
-  private async addPage(page: Page) {
-    if (this.tabs.has(page)) return;
-    // Registered before the first await: targetcreated and show() can both add the same page.
+  /** Resolves when the page is fully set up, also if targetcreated or show() started adding it first. */
+  private addPage(page: Page): Promise<void> {
+    let p = this.adding.get(page);
+    if (!p) this.adding.set(page, (p = this.register(page)));
+    return p;
+  }
+
+  private async register(page: Page) {
     const info: TabInfo = { page, url: page.url(), title: "" };
     this.tabs.set(page, info);
-    info.title = await within(page.title(), 1500, "");
     page.on("close", () => this.onTargetDestroyed(page.target()));
     page.on("framenavigated", (frame) => {
       if (frame !== page.mainFrame()) return;
       info.url = frame.url();
       this.emit("navigated", page, frame.url());
     });
+    info.title = await within(page.title(), 1500, "");
     await this.install(page);
     this.emit("change");
   }
 
   private async install(page: Page) {
-    if (this.installed.has(page)) return;
-    this.installed.add(page);
     const url = page.url();
     // chrome://, devtools:// and extension pages can't be scripted
     if (/^(chrome|devtools|chrome-extension|edge|about:(?!blank))/.test(url)) return;
