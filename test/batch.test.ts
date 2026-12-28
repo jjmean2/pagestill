@@ -102,6 +102,26 @@ describe.skipIf(!findChrome())("batch run against a real Chrome", () => {
     expect(r.manifest.entries["a/capture"]!.files.find((f) => f.kind === "image")).toMatchObject({ width: 1024, height: 700 });
   }, 120_000);
 
+  it("names a run, captures another host under the same file names, and records settings", async () => {
+    const other = await startSite();
+    try {
+      const run = (as: string, base?: string) =>
+        runPageList({ session, list: list(["a", `${site.base}site/b?x=1`]), config: {}, as, base, onEvent: () => {}, onLogin: async () => "skip" });
+      const before = await run("before");
+      const after = await run("after", `${other.base}site/`);
+      expect(before.runDir).toBe(join(out, "runs", "before"));
+      expect(after.ok).toBe(4);
+      expect(Object.keys(after.manifest.entries).sort()).toEqual(Object.keys(before.manifest.entries).sort());
+      expect(Object.values(after.manifest.entries).every((e) => e.url.startsWith(other.base))).toBe(true);
+      expect(after.manifest.entries["a/390x844m"]!.settings).toMatchObject({ viewport: "390x844m", dpr: 1, area: "viewport" });
+      expect(after.manifest.entries["a/390x844m"]!.settings).not.toHaveProperty("out");
+      await expect(run("before")).rejects.toThrow(/already exists/);
+      await expect(run("../x")).rejects.toThrow(/--as/);
+    } finally {
+      other.close();
+    }
+  }, 120_000);
+
   it("resumes a run, redoing only what isn't finished", async () => {
     const first = await runPageList({ session, list: list(["a"]), config: {}, onEvent: () => {}, onLogin: async () => "skip" });
     const before = site.hits.get("/site/a") ?? 0;

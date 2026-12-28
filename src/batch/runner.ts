@@ -7,7 +7,7 @@ import { applyEmulation, emulationKey, settle } from "../core/emulation.js";
 import { localStamp, slugify } from "../core/filename.js";
 import { type NavigationResult, gotoAndWait, runSteps } from "../core/navigate.js";
 import type { BrowserSession } from "../core/session.js";
-import { type SettingKey, type SettingsPatch, mergeSettings } from "../core/settings.js";
+import { type CaptureSettings, type SettingKey, type SettingsPatch, mergeSettings, toYamlSettings } from "../core/settings.js";
 import { isLoginRedirect, normalizeUrl } from "../core/urls.js";
 import { workspace } from "../core/workspace.js";
 import { writeGallery, writeThumbnail } from "./gallery.js";
@@ -29,6 +29,8 @@ export interface ManifestEntry {
   /** Paths relative to the run folder. */
   files: { kind: "image" | "html"; path: string; bytes: number; width?: number; height?: number }[];
   warnings: string[];
+  /** Every setting the capture was made with, as in a page list's `settings:`. */
+  settings?: Record<string, unknown>;
   error?: string;
   /** Gallery thumbnail, relative to the run folder. */
   thumb?: string;
@@ -68,6 +70,20 @@ const MANIFEST = "manifest.json";
 
 export function entryKey(page: string, variant: string): string {
   return `${page}/${variant}`;
+}
+
+/** Settings as recorded in the manifest; where files go says nothing about how they look. */
+export function recordedSettings(s: CaptureSettings): Record<string, unknown> {
+  const { out: _out, name: _name, ...rest } = s;
+  return toYamlSettings(rest);
+}
+
+/** Folder for a run named with --as. Never reuses one: mixing two runs would spoil a comparison. */
+export function namedRunDir(runs: string, name: string): string {
+  if (!/^[\p{L}\p{N}_][\p{L}\p{N}._-]*$/u.test(name)) throw new Error(`--as: use letters, digits, ".", "_" and "-" (got "${name}")`);
+  const dir = join(runs, name);
+  if (existsSync(dir)) throw new Error(`${dir} already exists. Pick another name, delete it, or continue it with --resume.`);
+  return dir;
 }
 
 export function readManifest(runDir: string): Manifest | undefined {
@@ -127,7 +143,7 @@ export class RunWriter {
 
   /** Turn a capture into a manifest entry (paths relative to the run folder). */
   entryFrom(
-    base: Pick<ManifestEntry, "key" | "page" | "url" | "variant">,
+    base: Pick<ManifestEntry, "key" | "page" | "url" | "variant" | "settings">,
     res: CaptureResult,
     nav: { finalUrl: string; checks: string[]; warnings: string[] },
     started: number,
@@ -182,6 +198,10 @@ export interface RunOptions {
   flags?: SettingsPatch;
   /** Only pages whose URL path or name match this glob. */
   only?: string;
+  /** Capture the list's pages on this host instead of the list's `base:`. */
+  base?: string;
+  /** Name of the new run folder (default: list name and time). */
+  as?: string;
   /** Resume into this run folder (finished captures are kept). */
   runDir?: string;
   concurrency?: number;
@@ -198,13 +218,14 @@ export async function runPageList(opts: RunOptions): Promise<RunSummary & { mani
   const flags = opts.flags ?? {};
   const presets = [...list.presets, ...(opts.presets ?? [])];
   const base = resolveSettings(opts.config, presets, list.settings, flags);
-  const pages = resolvePages(list, opts.only);
+  const pages = resolvePages(list, opts.only, opts.base);
   const vars = variants(list.matrix, new Set(Object.keys(flags) as SettingKey[]));
   if (!pages.length) {
     throw new Error(opts.only ? `No page in the list matches --only ${opts.only}` : "The list has no pages to capture (all skipped?)");
   }
 
-  const runDir = resolve(opts.runDir ?? join(workspace(base.out).runs, `${slugify(list.name) || "run"}-${localStamp()}`));
+  const runs = workspace(base.out).runs;
+  const runDir = resolve(opts.runDir ?? (opts.as !== undefined ? namedRunDir(runs, opts.as) : join(runs, `${slugify(list.name) || "run"}-${localStamp()}`)));
   const writer = new RunWriter(runDir, { list: opts.listPath ? resolve(opts.listPath) : undefined, listName: list.name });
   const total = pages.length * vars.length;
   let done = pages.reduce((n, p) => n + vars.filter((v) => writer.isDone(entryKey(p.name, v.id))).length, 0);
@@ -265,7 +286,7 @@ export async function runPageList(opts: RunOptions): Promise<RunSummary & { mani
           // list → page → matrix → flags
           const settings = mergeSettings(base, p.settings, v.patch, flags);
           const started = Date.now();
-          const head = { key, page: p.name, url: p.url, variant: v.id };
+          const head = { key, page: p.name, url: p.url, variant: v.id, settings: recordedSettings(settings) };
           let entry: ManifestEntry | undefined;
           let error: unknown;
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -315,7 +336,7 @@ export async function runPageList(opts: RunOptions): Promise<RunSummary & { mani
             for (const rest of vars) {
               const k = entryKey(p.name, rest.id);
               if (k !== key && !writer.has(k) && !aborted) {
-                await record({ ...head, key: k, variant: rest.id, status, files: [], warnings: [], error: skipReason(), durationMs: 0, at: new Date().toISOString() });
+                await record({ ...head, key: k, variant: rest.id, settings: recordedSettings(mergeSettings(base, p.settings, rest.patch, flags)), status, files: [], warnings: [], error: skipReason(), durationMs: 0, at: new Date().toISOString() });
               }
             }
             break;

@@ -116,6 +116,8 @@ addBrowserOptions(addCaptureOptions(program.command("run")))
   .argument("<list>", "a .pages.yaml file (see: pagestill help lists)")
   .addOption(new Option("-c, --concurrency <n>", "pages captured in parallel (default: from the list, else 1)"))
   .addOption(new Option("--resume <run-dir>", "continue a previous run; finished captures are kept"))
+  .addOption(new Option("--as <name>", "name the run folder, e.g. before (default: <list>-<time>)").conflicts("resume"))
+  .addOption(new Option("--base <url>", "capture the same pages on another host, e.g. http://localhost:3000/"))
   .addOption(new Option("--only <glob>", "capture only pages whose URL path or name matches, e.g. '/admin/**'"))
   .addHelpText(
     "after",
@@ -129,10 +131,14 @@ While running:
   on a different URL are marked "check" instead of "ok".
 
 Output:
-  <out>/runs/<list>-<time>/
+  <out>/runs/<list>-<time>/        (path printed on stdout; <out>/runs/<name>/ with --as)
     index.html       gallery
-    manifest.json    status of every capture (used by --resume)
+    manifest.json    status and settings of every capture (used by --resume)
     <page>/<variant>.png|.html
+
+Before / after:
+  Files have the same names in every run of a list, also with --base. Give the list
+  a viewport and dpr: by default captures follow the window size and screen.
 
 Exit status: 0 all ok · 2 something failed, was skipped or needs checking
 
@@ -140,14 +146,17 @@ Examples:
   pagestill run admin.pages.yaml
   pagestill run admin.pages.yaml --viewport 390x844m --theme dark
   pagestill run admin.pages.yaml --only '/settings/**'
+  pagestill run admin.pages.yaml --as before
+  pagestill run admin.pages.yaml --as local --base http://localhost:3000/
   pagestill run admin.pages.yaml --resume pagestill-out/runs/admin-20261014-143000`,
   )
-  .action(async (listPath: string, flags: CaptureFlags & BrowserFlags & { concurrency?: string; resume?: string; only?: string }) => {
-    const { loadPageList } = await import("./batch/pagelist.js");
+  .action(async (listPath: string, flags: CaptureFlags & BrowserFlags & { concurrency?: string; resume?: string; as?: string; base?: string; only?: string }) => {
+    const { loadPageList, parseBase } = await import("./batch/pagelist.js");
     const { runPageList } = await import("./batch/runner.js");
     const { reportRun, askLogin } = await import("./batch/console.js");
     const config = loadConfig();
     const list = loadPageList(listPath);
+    const base = flags.base === undefined ? undefined : parseBase(flags.base);
     const presets = presetNames(flags.preset);
     const patch = settingsFromFlags(flags);
     const engine = resolveSettings(config, [...list.presets, ...presets], list.settings, patch).htmlEngine;
@@ -161,11 +170,14 @@ Examples:
         presets,
         flags: patch,
         only: flags.only,
+        base,
+        as: flags.as,
         runDir: flags.resume,
         concurrency: flags.concurrency ? Number(flags.concurrency) : undefined,
         onEvent: reportRun,
         onLogin: askLogin,
       });
+      process.stdout.write(`${show(summary.runDir)}\n`);
       if (summary.check || summary.failed || summary.skipped || summary.aborted) process.exitCode = 2;
     } finally {
       await session.disconnect();
@@ -229,7 +241,7 @@ Examples:
   .action(async (url: string | undefined, flags: CrawlFlags) => {
     const { crawl, crawlEntries } = await import("./batch/crawler.js");
     const { LIST_SUFFIX, pageName, writePageList } = await import("./batch/pagelist.js");
-    const { RunWriter, entryKey, navigationChecks } = await import("./batch/runner.js");
+    const { RunWriter, entryKey, navigationChecks, recordedSettings } = await import("./batch/runner.js");
     const { askLogin } = await import("./batch/console.js");
     if (flags.loginPattern) warnOnce("--login-pattern is now --login (the old flag works until v0.5)");
     if (flags.defaultExcludes === false) warnOnce("--no-default-excludes is now --follow-unsafe (the old flag works until v0.5)");
@@ -283,7 +295,7 @@ Examples:
               const started = Date.now();
               const res = await capture(session, page, settings, { keepEmulation: true, appliedEmulation: key, dir: writer!.dir, name: `${name}/capture` });
               await writer!.record(
-                writer!.entryFrom({ key: entryKey(name, "capture"), page: name, url: visited.url, variant: "capture" }, res, {
+                writer!.entryFrom({ key: entryKey(name, "capture"), page: name, url: visited.url, variant: "capture", settings: recordedSettings(settings) }, res, {
                   finalUrl: nav.finalUrl,
                   checks: navigationChecks(visited.url, nav).filter((c) => c.startsWith("HTTP")),
                   warnings: nav.warnings,
